@@ -8,16 +8,14 @@ const ENTRY_TYPE = `${PLUGIN_NAME}.retry`;
 
 interface RetrySettings {
 	maxRetries: number;
-	baseDelayMs: number;
-	maxDelayMs: number;
+	delayMs: number;
 	retryableErrors: Record<string, true>;
 	notify: boolean;
 }
 
 const DEFAULT_SETTINGS: RetrySettings = {
-	maxRetries: 3,
-	baseDelayMs: 2000,
-	maxDelayMs: 30000,
+	maxRetries: 5,
+	delayMs: 2000,
 	retryableErrors: { cyber_policy: true },
 	notify: true,
 };
@@ -32,8 +30,7 @@ function loadSettings(_cwd: string, getSettings: () => any): RetrySettings {
 				: "cyber_policy";
 		return {
 			maxRetries: typeof s.maxRetries === "number" ? s.maxRetries : DEFAULT_SETTINGS.maxRetries,
-			baseDelayMs: typeof s.baseDelayMs === "number" ? s.baseDelayMs : DEFAULT_SETTINGS.baseDelayMs,
-			maxDelayMs: typeof s.maxDelayMs === "number" ? s.maxDelayMs : DEFAULT_SETTINGS.maxDelayMs,
+			delayMs: typeof s.delayMs === "number" ? s.delayMs : DEFAULT_SETTINGS.delayMs,
 			retryableErrors: Object.fromEntries(
 				rawErrors.split(",").map((c: string) => c.trim()).filter(Boolean).map((c: string) => [c, true as const]),
 			),
@@ -176,16 +173,12 @@ export default function codexAutoRetry(pi: ExtensionAPI): void {
 			return;
 		}
 
-		const exponential = settings.baseDelayMs * Math.pow(2, state.retryCount);
-		const jitter = Math.random() * settings.baseDelayMs * 0.5;
-		const delayMs = Math.min(exponential + jitter, settings.maxDelayMs);
-
 		state.retryCount++;
 
 		if (settings.notify && ctx.hasUI) {
 			ctx.ui.setStatus(
 				STATUS_KEY,
-				`↻ ${code}: retry ${state.retryCount}/${settings.maxRetries} in ${(delayMs / 1000).toFixed(1)}s…`,
+				`↻ ${code}: retry ${state.retryCount}/${settings.maxRetries} in ${(settings.delayMs / 1000).toFixed(1)}s…`,
 			);
 		}
 
@@ -194,10 +187,10 @@ export default function codexAutoRetry(pi: ExtensionAPI): void {
 			errorCode: code,
 			attempt: state.retryCount,
 			maxRetries: settings.maxRetries,
-			delayMs,
+			delayMs: settings.delayMs,
 		});
 
-		await delay(delayMs);
+		await delay(settings.delayMs);
 
 		if (settings.notify && ctx.hasUI) {
 			ctx.ui.setStatus(
