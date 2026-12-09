@@ -12,20 +12,8 @@ When an OpenAI Codex response fails with a known error code (e.g. `cyber_policy`
 ## Install
 
 ```bash
-omp plugin add omp-codex-auto-retry
+omp plugin install github:hypn4/omp-codex-auto-retry
 ```
-
-Or add to `~/.omp/plugins/package.json`:
-
-```json
-{
-  "dependencies": {
-    "omp-codex-auto-retry": "github:hypn4/omp-codex-auto-retry"
-  }
-}
-```
-
-Then `cd ~/.omp/plugins && bun install`.
 
 ## Settings
 
