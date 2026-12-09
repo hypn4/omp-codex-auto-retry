@@ -1,0 +1,69 @@
+{
+  "name": "omp-codex-auto-retry",
+  "version": "0.1.0",
+  "description": "Oh My Pi plugin that automatically retries Codex API requests on transient policy errors (e.g. cyber_policy).",
+  "type": "module",
+  "license": "MIT",
+  "author": "hypn4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hypn4/omp-codex-auto-retry.git"
+  },
+  "keywords": [
+    "oh-my-pi",
+    "omp",
+    "plugin",
+    "extension",
+    "codex",
+    "retry",
+    "cyber-policy"
+  ],
+  "files": [
+    "src/index.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bun x tsc --noEmit"
+  },
+  "omp": {
+    "name": "Codex Auto-Retry",
+    "description": "Automatically retries Codex API requests when transient policy errors like cyber_policy are encountered.",
+    "extensions": [
+      "./src/index.ts"
+    ],
+    "settings": {
+      "maxRetries": {
+        "type": "number",
+        "default": 3,
+        "description": "Maximum number of automatic retries per turn for retryable errors."
+      },
+      "baseDelayMs": {
+        "type": "number",
+        "default": 2000,
+        "description": "Base delay in milliseconds before the first retry (doubles on each subsequent retry)."
+      },
+      "maxDelayMs": {
+        "type": "number",
+        "default": 30000,
+        "description": "Maximum delay in milliseconds between retries."
+      },
+      "retryableErrors": {
+        "type": "string",
+        "default": "cyber_policy",
+        "description": "Comma-separated list of Codex error codes to automatically retry."
+      },
+      "notify": {
+        "type": "boolean",
+        "default": true,
+        "description": "Show a status message when a retry is triggered."
+      }
+    }
+  },
+  "devDependencies": {
+    "@oh-my-pi/pi-coding-agent": "19.4.9",
+    "@types/bun": "^1.3.14",
+    "typescript": "^5.8.3"
+  }
+}
