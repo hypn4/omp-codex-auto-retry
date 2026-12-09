@@ -4,10 +4,9 @@ Oh My Pi plugin that automatically retries Codex API requests when transient pol
 
 When an OpenAI Codex response fails with a known error code (e.g. `cyber_policy`), the plugin:
 
-1. Detects the error via the provider stream event or message content
-2. Waits with exponential backoff
-3. Edits the error message out of context
-4. Triggers an automatic retry
+1. Detects the error in the assistant message at settlement
+2. Waits a fixed delay (default 2s)
+3. Triggers an automatic retry (up to 5 times)
 
 ## Install
 
