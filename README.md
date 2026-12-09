@@ -29,8 +29,10 @@ Configure via `omp plugin settings omp-codex-auto-retry`:
 
 The plugin hooks into OMP's extension event system:
 
-- **`session_stop`** — Detects retryable error codes in `last_assistant_message` and returns `{ continue: true }` to trigger another provider request
-- **`agent_end`** — Clears the retry status after a successful recovery
+- **`agent_end`** — Fires after every agent loop, including error turns. The plugin walks the session branch to find the last assistant message and checks for retryable error codes.
+- **`sendMessage({ triggerTurn: true })`** — When a retryable error is detected, sends a hidden message to trigger a new provider request after a delay.
+
+> **Why not `session_stop`?** OMP's `session_stop` event only fires for successful turns (`stopReason: "stop"`). Provider-error turns skip it entirely, so it cannot be used for error retry.
 
 ### Error detection
 

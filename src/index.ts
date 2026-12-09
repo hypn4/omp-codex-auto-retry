@@ -3,6 +3,7 @@ import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 const PLUGIN_NAME = "omp-codex-auto-retry";
 const STATUS_KEY = PLUGIN_NAME;
 const ENTRY_TYPE = `${PLUGIN_NAME}.retry`;
+const RETRY_MESSAGE_TYPE = `${PLUGIN_NAME}.trigger`;
 
 // ── Settings ────────────────────────────────────────────────────────────
 
@@ -44,9 +45,7 @@ function loadSettings(_cwd: string, getSettings: () => any): RetrySettings {
 // ── Retry state ─────────────────────────────────────────────────────────
 
 interface RetryState {
-	/** Number of retries already attempted for the current turn. */
 	retryCount: number;
-	/** The error code that triggered the retry, if any. */
 	detectedErrorCode: string | undefined;
 }
 
@@ -55,8 +54,8 @@ const INITIAL_STATE: RetryState = { retryCount: 0, detectedErrorCode: undefined 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 /**
- * Check if an error message contains a known retryable error code.
- * Looks for patterns: `code=cyber_policy`, `"code":"cyber_policy"`, or
+ * Check if a text contains a known retryable error code.
+ * Patterns: `code=cyber_policy`, `"code":"cyber_policy"`, or
  * `Codex error` combined with the code name.
  */
 function findErrorCodeInText(
@@ -136,24 +135,50 @@ export default function codexAutoRetry(pi: ExtensionAPI): void {
 	pi.on("session_start", reloadSettings);
 	pi.on("session_switch", reloadSettings);
 
-	// ── Reset state on new agent loop (user prompt) ─────────────────
+	// ── Reset state on new user prompt ──────────────────────────────
 
-	pi.on("agent_start", () => {
-		state = { ...INITIAL_STATE };
+	pi.on("before_agent_start", (event) => {
+		// Only reset for genuine user prompts, not for our retry triggers
+		if (event.reason === "prompt" && state.retryCount === 0) {
+			state = { ...INITIAL_STATE };
+		}
 	});
 
-	// ── Retry at session_stop (settlement) ──────────────────────────
+	// ── Retry at agent_end ──────────────────────────────────────────
 	//
-	// session_stop fires when the main agent is about to settle.
-	// last_assistant_message carries the error details.
-	// Returning { continue: true } triggers one more provider request.
+	// session_stop does NOT fire for provider-error turns.
+	// agent_end fires for all turns including errors. We detect the
+	// retryable error from the last assistant message and trigger a
+	// new turn via sendMessage.
 
-	pi.on("session_stop", async (event, ctx) => {
-		const msg = event.last_assistant_message;
-		if (!msg) return;
+	pi.on("agent_end", async (_event, ctx) => {
+		// Extract the last assistant message from the session branch
+		const branch = ctx.sessionManager.getBranch();
+		const lastEntry = findLastAssistantEntry(branch);
+		if (!lastEntry) return;
 
-		const code = detectRetryableError(msg, settings.retryableErrors);
-		if (!code) return;
+		const code = detectRetryableError(lastEntry, settings.retryableErrors);
+		if (!code) {
+			// Successful turn after retries — show recovery
+			if (state.retryCount > 0) {
+				if (settings.notify && ctx.hasUI) {
+					ctx.ui.setStatus(
+						STATUS_KEY,
+						`✓ recovered after ${state.retryCount} ${state.retryCount === 1 ? "retry" : "retries"}`,
+					);
+					setTimeout(() => {
+						if (ctx.hasUI) ctx.ui.setStatus(STATUS_KEY, undefined);
+					}, 5000);
+				}
+				pi.appendEntry(ENTRY_TYPE, {
+					action: "recovered",
+					errorCode: state.detectedErrorCode,
+					retryCount: state.retryCount,
+				});
+				state = { ...INITIAL_STATE };
+			}
+			return;
+		}
 
 		state.detectedErrorCode = code;
 
@@ -199,29 +224,16 @@ export default function codexAutoRetry(pi: ExtensionAPI): void {
 			);
 		}
 
-		return { continue: true };
-	});
-
-	// ── Clear status on successful agent end ─────────────────────────
-
-	pi.on("agent_end", (_event, ctx) => {
-		if (state.retryCount > 0) {
-			if (settings.notify && ctx.hasUI) {
-				ctx.ui.setStatus(
-					STATUS_KEY,
-					`✓ recovered after ${state.retryCount} ${state.retryCount === 1 ? "retry" : "retries"}`,
-				);
-				setTimeout(() => {
-					if (ctx.hasUI) ctx.ui.setStatus(STATUS_KEY, undefined);
-				}, 5000);
-			}
-			pi.appendEntry(ENTRY_TYPE, {
-				action: "recovered",
-				errorCode: state.detectedErrorCode,
-				retryCount: state.retryCount,
-			});
-			state = { ...INITIAL_STATE };
-		}
+		// Trigger a new turn. The model sees conversation history and
+		// will produce a fresh response to the original user prompt.
+		pi.sendMessage(
+			{
+				customType: RETRY_MESSAGE_TYPE,
+				content: `[auto-retry ${state.retryCount}/${settings.maxRetries}] Provider returned ${code}. Retrying.`,
+				display: false,
+			},
+			{ triggerTurn: true },
+		);
 	});
 
 	// ── Cleanup on shutdown ─────────────────────────────────────────
@@ -229,4 +241,25 @@ export default function codexAutoRetry(pi: ExtensionAPI): void {
 	pi.on("session_shutdown", () => {
 		state = { ...INITIAL_STATE };
 	});
+}
+
+// ── Session branch helpers ──────────────────────────────────────────────
+
+/**
+ * Walk the session branch backwards to find the last assistant message entry.
+ * The branch is an array of session entries; assistant messages have
+ * `type: "message"` and a message with `role: "assistant"`.
+ */
+function findLastAssistantEntry(branch: readonly unknown[]): unknown {
+	for (let i = branch.length - 1; i >= 0; i--) {
+		const entry = branch[i] as Record<string, unknown> | undefined;
+		if (!entry) continue;
+
+		// Session message entry: { type: "message", message: { role: "assistant", ... } }
+		if (entry.type === "message") {
+			const msg = entry.message as Record<string, unknown> | undefined;
+			if (msg?.role === "assistant") return msg;
+		}
+	}
+	return undefined;
 }
